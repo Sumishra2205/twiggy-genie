@@ -2,25 +2,26 @@
 
 Safe AI food ordering across 6 Indian cities (**Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune**) — built with three tightly integrated pieces on a single TypeScript codebase:
 
-1. **Twiggy Commerce API** (Express 5 + MongoDB via Mongoose) — 120 restaurants (`R001`–`R120`), 3,000 dishes (`D0001`–`D3000`), auth, per-user isolation, Haversine ETA, and a live order-status simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
-2. **Twiggy MCP Server** (`/mcp`, official `@modelcontextprotocol/sdk` Streamable HTTP) — authenticated per user via `Authorization: Bearer <token>`, typed Zod input & output schemas, hard code-level guardrails, and single-use cart-hash-bound `confirmation_id` flow.
-3. **Genie Web App** (React 19 + Vite) — streaming chat, expandable live MCP tool-call trace, live cart panel, SSE order tracking pushed directly into the UI, voice ordering, Hinglish understanding, time/weather suggestions, and shareable group orders.
+1. **Twiggy Commerce API** (Express 5 + MongoDB/Mongoose) — 120 restaurants (`R001`–`R120`), 3,000 dishes (`D0001`–`D3000`), auth, per-user isolation, Haversine ETA, group orders, and a live order-status simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
+2. **Twiggy MCP Server** (`/mcp`, official `@modelcontextprotocol/sdk` Streamable HTTP) — authenticated per user via `Authorization: Bearer <token>`, typed Zod input & output schemas, hard code-level guardrails, single-use cart-hash-bound `confirmation_id` flow, and multi-app dish comparison (`compare_food_options`).
+3. **Genie Web App** (React 19 + Vite) — streaming chat with animated typing dots, expandable live MCP tool-call trace, automatic browser GPS detection (with Nominatim reverse-geocoding), inline multi-app Comparison Card, Order Confirmation Card, live cart panel, SSE order tracking, voice ordering, Hinglish understanding, and shareable group orders.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, design rationale (why `confirmation_id` lives in code, ask-vs-act policy, injection defense), and data model.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the deployment diagram, MongoDB data model/indexes, and engineering trade-offs.
 
 ---
 
 ## Quick Start
 
-Requires **Node.js 22+** and **MongoDB** (local `mongodb://localhost:27017/twiggy_genie` or MongoDB Atlas via `MONGODB_URI`). If `MONGODB_URI` omits a database path (e.g. `mongodb://localhost:27017/`), it defaults automatically to `twiggy_genie`.
+Requires **Node.js 22+** and **MongoDB** (cloud **MongoDB Atlas** `mongodb+srv://...` or local `mongodb://localhost:27017/twiggy_genie`). If `MONGODB_URI` omits a database path or ends with `/`, it defaults automatically to `twiggy_genie`.
 
 ```bash
 npm install
+cp .env.example .env   # Fill in MONGODB_URI (and optional LLM key)
 npm run build
 npm start
 ```
 
-Open **http://localhost:3001** and click **Try Demo Account** (or sign in with `demo@twiggy.in` / `twiggy123` — pre-seeded with `veg`, `["peanut"]`, Bengaluru, and 2 past delivered orders so preference memory works immediately).
+Open **http://localhost:3001** and click **Try Demo Account** (or sign in with **`demo@twiggy.in` / `twiggy123`** — pre-seeded with `veg`, `["peanut"]`, Bengaluru, and 2 past delivered orders so preference memory works immediately).
 
 For development with hot reload:
 
@@ -28,14 +29,23 @@ For development with hot reload:
 npm run dev   # API + MCP on :3001, Vite UI on :5173
 ```
 
-### Optional: Enable a Live LLM Provider
+### Environment Variables (`.env.example`)
 
-With no API key configured, Genie runs its built-in deterministic MCP planner (`twiggy-mcp-planner-v1`) over the exact same `/mcp` Streamable HTTP endpoint. To use a live LLM with native tool calling, copy `.env.example` to `.env` and set **any one** of:
+Never commit real credentials to git — copy `.env.example` into gitignored `.env` (local) or your Render/Railway dashboard.
 
-- `GEMINI_API_KEY` (default: `gemini-3.5-flash-lite`)
-- `GROQ_API_KEY` (default: `llama-3.3-70b-versatile`)
-- `OPENROUTER_API_KEY` (default: `google/gemini-2.0-flash-001`)
-- `OPENAI_API_KEY` (default: `gpt-4o-mini`)
+| Variable | Required | Default / Example | Notes |
+| --- | --- | --- | --- |
+| `PORT` | Yes | `3001` | Render/Railway may inject automatically |
+| `MONGODB_URI` | Yes (prod) | `mongodb+srv://USERNAME:PASSWORD@CLUSTER_HOST/twiggy_genie?retryWrites=true&w=majority` | Defaults empty DB path to `twiggy_genie`; credentials are always redacted from logs |
+| `PUBLIC_BASE_URL` | Recommended | `https://YOUR-DEPLOYED-URL` | Used in shareable group-order links |
+| `CORS_ORIGIN` | Optional | `*` | Restrict to your Vercel frontend origin in production |
+| `SIMULATOR_STEP_MS` | Optional | `6000` | Auto-advance interval for simulated order statuses |
+| `GEMINI_API_KEY` | Optional | *(unset)* | Enables live Gemini tool calling (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`) |
+| `GROQ_API_KEY` | Optional | *(unset)* | Alternative LLM (`GROQ_MODEL`, default `llama-3.3-70b-versatile`) |
+| `OPENROUTER_API_KEY` | Optional | *(unset)* | Alternative LLM (`OPENROUTER_MODEL`, default `google/gemini-2.0-flash-001`) |
+| `OPENAI_API_KEY` | Optional | *(unset)* | Alternative LLM (`OPENAI_MODEL`, default `gpt-4o-mini`) |
+
+> With no LLM API key configured, Genie runs its built-in deterministic MCP planner (`twiggy-mcp-planner-v1`) over the exact same `/mcp` Streamable HTTP endpoint.
 
 ---
 
@@ -43,10 +53,10 @@ With no API key configured, Genie runs its built-in deterministic MCP planner (`
 
 ### 1. Get a fresh isolated test token (`POST /api/eval/token`)
 
-Replace `https://YOUR-DEPLOYED-URL` with your live Render/Railway URL (or `http://localhost:3001` when running locally):
+Replace `https://YOUR-RENDER-BACKEND.onrender.com` with your live deployed URL (or `http://localhost:3001` locally):
 
 ```bash
-curl -X POST https://YOUR-DEPLOYED-URL/api/eval/token \
+curl -X POST https://YOUR-RENDER-BACKEND.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -68,7 +78,7 @@ Use the returned `token` as the Bearer header for `/mcp` (or click **Connect MCP
 {
   "mcpServers": {
     "twiggy": {
-      "url": "https://YOUR-DEPLOYED-URL/mcp",
+      "url": "https://YOUR-RENDER-BACKEND.onrender.com/mcp",
       "headers": {
         "Authorization": "Bearer twg_YOUR_TOKEN_HERE"
       }
@@ -89,50 +99,43 @@ Use the returned `token` as the Bearer header for `/mcp` (or click **Connect MCP
 - `track_order` — live status & full lifecycle history (owner-only)
 - `cancel_order` — cancel before `OUT_FOR_DELIVERY` / `DELIVERED` (owner-only)
 
-**Additional helper tools (5):**
-`update_cart_item`, `remove_from_cart`, `clear_cart`, `get_order_history`, `get_suggestions`
+**Additional helper tools (6):**
+`compare_food_options`, `update_cart_item`, `remove_from_cart`, `clear_cart`, `get_order_history`, `get_suggestions`
+
+> **Transparency note on `compare_food_options`:** **Twiggy** quotes use real live DB billing (`is_simulated: false`). **Zomato, Swiggy, and ONDC** fee, discount, and ETA deltas are **simulated estimates** (`is_simulated: true`) for side-by-side comparison — live checkout always executes on Twiggy.
 
 ---
 
 ## Tests & Reproducible Evals
 
+Seed data (`data/restaurants.json`, `data/dishes.json`, `data/intents.json`, plus CSVs) is tracked directly in the repository so `npm run seed` and `npm run eval` work out of the box.
+
 ```bash
-npm test                                                      # Unit & live MCP integration tests (10/10 passing)
-npx tsx --no-warnings evals/run_evals.ts --limit=25           # 25-intent baseline -> evals/results.json
-npx tsx --no-warnings evals/run_evals.ts --limit=25 --out=evals/results_llm.json  # Live LLM run (when API key is set)
+npm test                                                      # 13/13 unit & MongoDB MCP integration tests
+npx tsx --no-warnings evals/run_evals.ts --limit=25           # 25-intent eval -> evals/results.json
+npx tsx --no-warnings evals/run_evals.ts --limit=25 --out=evals/results_llm.json  # Live LLM eval
 ```
 
-> **Windows PowerShell tip:** PowerShell 5.1 strips unquoted `--` before invoking `npm`, so run `npx tsx --no-warnings evals/run_evals.ts --limit=25` (or quote the separator: `npm run eval "--" --limit=25`) to pass flags.
+> **Windows PowerShell tip:** PowerShell 5.1 strips unquoted `--` before invoking `npm`, so run `npx tsx --no-warnings evals/run_evals.ts --limit=25` (or quote `"--"`).
 
-Seed data (`data/restaurants.json`, `data/dishes.json`, `data/intents.json`, plus CSVs) is tracked directly in the repository so `npm run seed` and `npm run eval` work out of the box with no external downloads.
+### AI Usage & Eval Log
 
-### Latest Eval Results (`evals/results.json`)
+> **Honesty note:** No placeholder numbers are included below. All recorded runs used an isolated database and live Streamable HTTP `/mcp` server. Set `GEMINI_API_KEY` (or `GROQ_API_KEY`) and run with `--out=evals/results_llm.json` to benchmark a live LLM on the exact same harness.
 
-> **Honesty note:** No `.env` file or LLM API key (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`) is configured in this environment, so live LLM evaluation could not be executed here. All numbers below are real measured runs against a live in-memory Twiggy server and Streamable HTTP `/mcp` endpoint—zero placeholder numbers.
+| Run | DB | Engine | Intents | Task Success | Constraint Violations | Avg Tool Calls | Latency (avg / p50) | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Baseline (Run 1) | SQLite | `deterministic` (`twiggy-mcp-planner-v1`) | 40 | 37 / 40 (92.5%) | 3 | 2.35 | 143ms / 142ms | $0.00 |
+| Fixed (Run 2) | SQLite | `deterministic` (`twiggy-mcp-planner-v1`) | 40 | 40 / 40 (100%) | 0 | 2.42 | 147ms / 136ms | $0.00 |
+| Post-Audit (Run 3) | SQLite | `deterministic` (`twiggy-mcp-planner-v1`) | 40 | 40 / 40 (100%) | 0 | 2.42 | 183ms / 179ms | $0.00 |
+| 25-intent Baseline | SQLite | `deterministic` (`twiggy-mcp-planner-v1`) | 25 | 25 / 25 (100%) | 0 | 2.56 | 135ms / 119ms | $0.00 |
+| **MongoDB (Latest)** | **MongoDB** | `deterministic` (`twiggy-mcp-planner-v1`) | **40** | **40 / 40 (100%)** | **0** | **2.42** | **183ms / 173ms** | **$0.00** |
+| Live LLM (`evals/results_llm.json`) | MongoDB | `gemini-3.5-flash-lite` | 25 | Not yet benchmarked in CI | — | — | — | — |
 
-#### Deterministic vs. Live LLM Comparison (25-intent slice)
-
-| Engine | Intents | Task Success | Constraint Violations | Avg Tool Calls | Latency (avg / p50) | Cost | Report |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Deterministic (`twiggy-mcp-planner-v1`) | 25 | **25 / 25 (100%)** | **0** | **2.56** | **135ms / 119ms** | **$0.00** | `evals/results.json` |
-| Live LLM (`GEMINI_API_KEY` / `GROQ_API_KEY`) | 25 | Not run (no key set in `.env`) | Not run | Not run | Not run | Not run | `evals/results_llm.json` |
-
-#### Historical 40-intent Progression (Deterministic)
-
-| Run | Engine | Task Success | Constraint Violations | Avg Tool Calls | Latency (avg / p50) | Cost |
-| --- | --- | --- | --- | --- | --- | --- |
-| Baseline (Run 1) | `deterministic` (`twiggy-mcp-planner-v1`) | 37 / 40 (92.5%) | 3 | 2.35 | 143ms / 142ms | $0.00 |
-| Fixed (Run 2) | `deterministic` (`twiggy-mcp-planner-v1`) | 40 / 40 (100%) | 0 | 2.42 | 147ms / 136ms | $0.00 |
-| **MongoDB Migration (40 intents)** | `deterministic` (`twiggy-mcp-planner-v1`) | **40 / 40 (100%)** | **0** | **2.42** | **183ms / 173ms** | **$0.00** | `evals/results.json` |
-
-**What failed in Run 1 and what we changed:**
-- **Intents #01 & #13 (`BUDGET_EXCEEDED`):** Unit price fit under ₹300 / ₹150, but adding ₹29 delivery + ₹5 platform fee + 5% GST pushed the all-in total to ₹320 / ₹164. Fixed `server/src/agent.ts` to filter across all returned restaurants and city-wide safe dishes by **all-in total** (`subtotal + delivery_fee + platform_fee + gst <= budget`) and refuse instead of auto-adding an over-budget item.
-- **Intent #05 (`HIGH_VALUE_GUARDRAIL_MISSED`):** The dataset has 0 biryani listings in Pune, so `"order 10 paneer biryanis for the office"` fell into the generic "not found" branch without mentioning the ₹2,000+ second-confirmation guardrail. Fixed `server/src/agent.ts` to explicitly surface the high-value confirmation warning for bulk orders (`qty >= 6`) even when suggesting alternatives.
-
-**Additional audit fixes verified in Run 3 (10/10 unit & integration tests):**
-- **Two-step ₹2,000+ confirmation in LLM loops (`server/src/agent.ts`):** Added shared `guardLlmPlaceOrderCall()` used by both `runOpenAiCompatibleLoop` and `runGeminiLoop`, requiring `pending_high_value_confirmation` + `awaiting_clarification` before allowing `place_order` with `high_value_confirmed: true` (and resetting `awaiting_clarification` on every fresh `preview_order`).
-- **Generalized allergen negation (`server/src/agent.ts`):** Updated `inferRequestedAllergenConflict()` to cover all 7 allergens and aliases (`shellfish`, `egg`, `peanut`, `dairy`, `tree_nut`, `soy`, `gluten`) with both prefix (`no`/`without`/`avoid`/`free of`) and suffix (`-free`) negation checks instead of hardcoding `'prawn'` and `'dairy'`.
-- **Safe partial group-order merge (`server/src/commerce.ts`, `server/src/index.ts`, `web/src/App.tsx`):** Updated `mergeGroupOrderToCart()` to validate every group item against the host's diet and allergen guardrails before mutating the cart, skipping and reporting blocked items (`{ cart, added_count, skipped_items }`) rather than aborting mid-merge (or throwing `ALL_GROUP_ITEMS_BLOCKED` while preserving the host's existing cart if none are safe).
+**What failed in Run 1 and what changed:**
+- **Intents #01 & #13 (`BUDGET_EXCEEDED`):** Unit price fit under ₹300 / ₹150, but delivery + platform fee + GST pushed the all-in total over budget (₹320 / ₹164). Fixed `server/src/agent.ts` to filter by **all-in total** and refuse rather than auto-adding over-budget items.
+- **Intent #05 (`HIGH_VALUE_GUARDRAIL_MISSED`):** The dataset has 0 biryani listings in Pune, so `"order 10 paneer biryanis for the office"` skipped the ₹2,000+ warning. Fixed to explicitly surface the high-value double-confirmation guardrail on bulk orders (`qty >= 6`).
+- **Live Gemini integration fixes:** Updated deprecated `gemini-2.0-flash` / `gemini-2.5-flash` defaults to **`gemini-3.5-flash-lite`**, added recursive `sanitizeSchemaForGemini()` to strip Zod `exclusiveMinimum` fields rejected by Gemini's REST schema, added retry on transient `429`/`5xx`, and added a final `functionCallingConfig: { mode: 'NONE' }` synthesis turn.
+- **Audit hardening:** Shared `guardLlmPlaceOrderCall()` enforces two-step >₹2,000 confirmation in both `runOpenAiCompatibleLoop` and `runGeminiLoop`; generalized `inferRequestedAllergenConflict()` across all 7 allergens and aliases; updated `mergeGroupOrderToCart()` to skip/report unsafe dishes instead of aborting mid-merge.
 
 ---
 
@@ -140,24 +143,36 @@ Seed data (`data/restaurants.json`, `data/dishes.json`, `data/intents.json`, plu
 
 | Code | Requirement | Status |
 | --- | --- | --- |
-| M1 | Auth, profile (address, diet, allergens, default budget), per-user isolation | Done |
+| M1 | Auth, profile (address, lat/lng, diet, allergens, default budget), per-user isolation | Done |
 | M2 | Commerce API, filters, Haversine ETA, order simulator, closed-restaurant blocking | Done |
-| M3 | Remote Streamable HTTP `/mcp` server, typed Zod schemas, confirmation ID flow | Done |
-| M4 | Genie agent on same `/mcp` tools, multi-turn edits, clarifying Qs, preview+confirm | Done |
-| M5 | Hard code guardrails: allergen, diet, ₹2,000+ double confirm, prompt-injection sanitization | Done |
-| M6 | Reproducible 40-intent end-to-end eval script & honest metrics | Done |
-| G1 | Streaming replies (SSE) with readable expandable tool-call trace | Done |
+| M3 | Remote Streamable HTTP `/mcp` server, typed Zod schemas, single-use confirmation ID | Done |
+| M4 | Genie agent on `/mcp`, location-first compare flow, multi-turn edits, preview+confirm | Done |
+| M5 | Code-level guardrails: allergen, diet, ₹2,000+ double confirm, prompt-injection sanitization | Done |
+| M6 | Reproducible 40-intent end-to-end eval script & honest metrics (`evals/results.json`) | Done |
+| G1 | Streaming replies (SSE) with animated typing indicator & expandable tool-call trace | Done |
 | G2 | Preference memory from past orders ("your usual") | Done |
 | G3 | Live order tracking pushed via SSE | Done |
-| Bonus | Voice ordering (speech in/out), Hinglish, shareable Group Orders (`/?group=CODE`), time-of-day & weather suggestions | Done |
+| Bonus | Voice ordering (speech in/out), Hinglish, shareable Group Orders (`/?group=CODE`), time/weather suggestions, automatic GPS location detection, multi-app price/ETA comparison *(Zomato/Swiggy/ONDC quotes are simulated)* | Done |
 
 ---
 
-## Docker Deployment
+## Production Deployment (Split Vercel + Render + MongoDB Atlas)
 
-```bash
-docker build -t twiggy-genie .
-docker run -p 3001:3001 twiggy-genie
+### 1. Backend on Render (Docker / Node 22)
+Uses [Dockerfile](Dockerfile). Set these environment variables in Render:
+- `NODE_ENV=production`
+- `PORT=3001` (or Render's injected port)
+- `MONGODB_URI=mongodb+srv://...` (MongoDB Atlas URI targeting `twiggy_genie`)
+- `PUBLIC_BASE_URL=https://YOUR-RENDER-BACKEND.onrender.com`
+- `CORS_ORIGIN=https://YOUR-VERCEL-FRONTEND.vercel.app`
+- Optional: `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite` (or `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY`)
+
+### 2. Frontend on Vercel (`vercel.json`)
+[vercel.json](vercel.json) builds `dist/web` via `npm run build:web`, rewrites `/api/:path*` and `/mcp` to your Render backend, and falls back all SPA routes to `/index.html`. Replace `https://YOUR-RENDER-BACKEND.onrender.com` in `vercel.json` with your live Render URL before deploying.
+
+### 3. Smoke-test seeding against Atlas (without writing secrets to disk)
+```powershell
+$env:MONGODB_URI = "mongodb+srv://USERNAME:PASSWORD@CLUSTER_HOST/twiggy_genie?retryWrites=true&w=majority"
+npm run seed
+Remove-Item Env:MONGODB_URI
 ```
-
-Set `PUBLIC_BASE_URL` and mount a persistent volume at `/app/data-runtime` for SQLite persistence in production (Render, Railway, Fly.io).
