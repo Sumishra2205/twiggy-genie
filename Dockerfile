@@ -10,7 +10,7 @@ RUN npm run build
 
 ENV NODE_ENV=production
 ENV PORT=3001
-ENV MONGODB_URI=mongodb://localhost:27017/twiggy_genie
+# Set MONGODB_URI (MongoDB Atlas mongodb+srv://...) in Render/Railway environment variables.
 
 EXPOSE 3001
 
