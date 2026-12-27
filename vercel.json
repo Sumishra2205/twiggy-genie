@@ -4,14 +4,14 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://YOUR-RENDER-BACKEND.onrender.com/api/:path*"
+      "destination": "https://twiggy-genie-5vtn.onrender.com/api/:path*"
     },
     {
       "source": "/mcp",
-      "destination": "https://YOUR-RENDER-BACKEND.onrender.com/mcp"
+      "destination": "https://twiggy-genie-5vtn.onrender.com/mcp"
     },
     {
-      "source": "/((?!api/|mcp).*)",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ]
