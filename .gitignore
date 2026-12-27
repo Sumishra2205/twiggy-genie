@@ -1,6 +1,7 @@
 node_modules/
 dist/
 twiggy_genie_v1.zip
+twiggy-bundle.md
 dataset/
 *.db*
 .env
