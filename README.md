@@ -53,10 +53,10 @@ Never commit real credentials to git — copy `.env.example` into gitignored `.e
 
 ### 1. Get a fresh isolated test token (`POST /api/eval/token`)
 
-Replace `https://YOUR-RENDER-BACKEND.onrender.com` with your live deployed URL (or `http://localhost:3001` locally):
+Replace `https://twiggy-genie-5vtn.onrender.com` with your own Render URL if self-hosting (or `http://localhost:3001` locally):
 
 ```bash
-curl -X POST https://YOUR-RENDER-BACKEND.onrender.com/api/eval/token \
+curl -X POST https://twiggy-genie-5vtn.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -78,7 +78,7 @@ Use the returned `token` as the Bearer header for `/mcp` (or click **Connect MCP
 {
   "mcpServers": {
     "twiggy": {
-      "url": "https://YOUR-RENDER-BACKEND.onrender.com/mcp",
+      "url": "https://twiggy-genie-5vtn.onrender.com/mcp",
       "headers": {
         "Authorization": "Bearer twg_YOUR_TOKEN_HERE"
       }
@@ -163,12 +163,12 @@ Uses [Dockerfile](Dockerfile). Set these environment variables in Render:
 - `NODE_ENV=production`
 - `PORT=3001` (or Render's injected port)
 - `MONGODB_URI=mongodb+srv://...` (MongoDB Atlas URI targeting `twiggy_genie`)
-- `PUBLIC_BASE_URL=https://YOUR-RENDER-BACKEND.onrender.com`
+- `PUBLIC_BASE_URL=https://twiggy-genie-5vtn.onrender.com`
 - `CORS_ORIGIN=https://YOUR-VERCEL-FRONTEND.vercel.app`
 - Optional: `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite` (or `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY`)
 
 ### 2. Frontend on Vercel (`vercel.json`)
-[vercel.json](vercel.json) builds `dist/web` via `npm run build:web`, rewrites `/api/:path*` and `/mcp` to your Render backend, and falls back all SPA routes to `/index.html`. Replace `https://YOUR-RENDER-BACKEND.onrender.com` in `vercel.json` with your live Render URL before deploying.
+[vercel.json](vercel.json) builds `dist/web` via `npm run build:web`, rewrites `/api/:path*` and `/mcp` to `https://twiggy-genie-5vtn.onrender.com`, and falls back all SPA routes to `/index.html`.
 
 ### 3. Smoke-test seeding against Atlas (without writing secrets to disk)
 ```powershell
