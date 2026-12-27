@@ -8,6 +8,7 @@ import {
   connectDb,
   disconnectDb,
   dropCurrentDatabase,
+  redactMongoUri,
   setMongoUriForTest,
 } from '../server/src/db.js';
 import { normalizeMongoUri } from '../server/src/config.js';
@@ -85,6 +86,10 @@ describe('Twiggy Genie Guardrails, Commerce API & MCP Server', () => {
       'mongodb+srv://cluster.mongodb.net/twiggy_genie?retryWrites=true'
     );
     assert.equal(normalizeMongoUri('mongodb://localhost:27017/custom_db'), 'mongodb://localhost:27017/custom_db');
+    assert.equal(
+      redactMongoUri('mongodb+srv://alice:s3cr3t@cluster.mongodb.net/twiggy_genie?retryWrites=true'),
+      'mongodb+srv://***:***@cluster.mongodb.net/twiggy_genie?retryWrites=true'
+    );
   });
 
   it('normalizes allergens and enforces strict diet rules', () => {
