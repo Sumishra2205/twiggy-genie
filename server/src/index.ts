@@ -37,7 +37,7 @@ import {
   updateCartItem,
 } from './commerce.js';
 import { CITIES, CONFIG, getActiveLlmProvider } from './config.js';
-import { connectDb } from './db.js';
+import { connectDb, getActiveMongoUri, redactMongoUri } from './db.js';
 import { handleMcpHttpRequest } from './mcp.js';
 import { ConversationModel, DishModel, MessageModel, RestaurantModel } from './models.js';
 import { seedDatabase } from './seed.js';
@@ -657,7 +657,7 @@ export async function startServer(port = CONFIG.port) {
   server.listen(port, () => {
     const llm = getActiveLlmProvider();
     console.log(`Twiggy server running at http://localhost:${port}`);
-    console.log(`  Database:                     MongoDB (connected)`);
+    console.log(`  Database:                     ${redactMongoUri(getActiveMongoUri())}`);
     console.log(`  MCP Streamable HTTP endpoint: http://localhost:${port}/mcp`);
     console.log(`  Eval token endpoint:          POST http://localhost:${port}/api/eval/token`);
     console.log(`  Genie agent engine:           ${llm.provider} (${llm.model})`);
