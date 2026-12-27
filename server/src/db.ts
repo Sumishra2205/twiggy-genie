@@ -4,6 +4,13 @@ import { CONFIG, normalizeMongoUri } from './config.js';
 let activeUri: string | null = null;
 let overrideTestUri: string | null = null;
 
+/**
+ * Redacts username/password credentials from any MongoDB URI before logging.
+ */
+export function redactMongoUri(uri: string): string {
+  return uri.replace(/(mongodb(?:\+srv)?:\/\/)([^/@\s]+)@/i, '$1***:***@');
+}
+
 export function setMongoUriForTest(uri: string): void {
   overrideTestUri = normalizeMongoUri(uri);
 }
@@ -17,6 +24,13 @@ export function getActiveMongoUri(): string {
 }
 
 export async function connectDb(customUri?: string): Promise<typeof mongoose> {
+  const rawProvided = customUri || overrideTestUri || process.env.MONGODB_URI;
+  if (!rawProvided && process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'MONGODB_URI environment variable is required in production (set your MongoDB Atlas mongodb+srv:// URI on Render/Railway).'
+    );
+  }
+
   const targetUri = normalizeMongoUri(customUri || overrideTestUri || CONFIG.mongodbUri);
 
   if (mongoose.connection.readyState === 1 && activeUri === targetUri) {
@@ -27,9 +41,18 @@ export async function connectDb(customUri?: string): Promise<typeof mongoose> {
     await mongoose.disconnect();
   }
 
-  const conn = await mongoose.connect(targetUri);
-  activeUri = targetUri;
-  return conn;
+  try {
+    const conn = await mongoose.connect(targetUri, {
+      serverSelectionTimeoutMS: 10000,
+    });
+    activeUri = targetUri;
+    return conn;
+  } catch (err) {
+    const safeUri = redactMongoUri(targetUri);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const safeMsg = rawMsg.replace(/(mongodb(?:\+srv)?:\/\/)([^/@\s]+)@/gi, '$1***:***@');
+    throw new Error(`Failed to connect to MongoDB (${safeUri}): ${safeMsg}`);
+  }
 }
 
 export async function disconnectDb(): Promise<void> {
